@@ -6,7 +6,7 @@ A free map of recent whale sightings around Tacoma and Puget Sound. No app store
 
 - Map and list of reports from the last 7 days, newest first
 - Filter by age and distance from Tacoma or from your location
-- Optional alerts for new nearby reports **while the app is open**
+- Optional push alerts for new nearby reports, even while the app is closed ([one-time setup](#alerts))
 - Can be added to a phone's Home Screen
 - Opens with a weak signal or none, showing the last sightings it loaded and when (map background tiles need a connection)
 
@@ -19,6 +19,20 @@ Dots show where people reported seeing whales. This is not GPS tracking.
 3. Open **Settings → Pages**, set Source to **Deploy from a branch**, pick `main` and `/ (root)`, and save.
 4. After a minute or two, open `https://YOUR-USERNAME.github.io/whale-tracker/` on your phone.
 5. iPhone: Share → **Add to Home Screen**. Android: menu → **Add to Home screen**.
+
+## Alerts
+
+Alerts are ordinary phone notifications: tap **Alerts**, tap **Allow**, and tap again to turn them off. They need a small free service to watch for new reports, set up once:
+
+1. Merge or push this code to `main`.
+2. Open [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/FewSimple9/whale-tracker/tree/main/cloudflare), sign up for a free Cloudflare account, connect GitHub and choose **Deploy**. There is nothing to fill in or copy. Cloudflare makes its own copy of the `cloudflare` folder in your GitHub account.
+3. Put the service's address (it ends in `.workers.dev`) in `ALERTS_URL` at the top of `app.js`. Until then the app has no Alerts button.
+
+On an iPhone, the app must be on the Home Screen (Safari: Share → **Add to Home Screen**).
+
+The service checks every 3 minutes and uses the distance picked under **Within**, from your pin. It stores each subscribed phone's push address, distance and spot (rounded to about half a mile) in your Cloudflare account, never in this repository.
+
+Only you need the Cloudflare account. Anyone else just adds the app to their Home Screen, taps **Alerts** and taps **Allow**, with their own spot and distance. The service takes up to 200 phones, limits how fast one internet address can sign up, and drops phones that turn alerts off, stop accepting them or don't open the app for a year. Changes to the `cloudflare` folder here do not reach your copy until it is deployed again.
 
 ## Run it on this computer
 
