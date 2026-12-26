@@ -5,7 +5,7 @@ const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest'
 const SLOW_MS = 3000; // then use the saved copy
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' })))));
 });
 
 // Remove this app's older caches. Other apps share the github.io origin, so leave theirs alone.
@@ -21,7 +21,8 @@ self.addEventListener('fetch', (event) => {
   // Only this app's own files are cached; sightings and map tiles go straight to the network.
   if (event.request.method !== 'GET' || new URL(event.request.url).origin !== location.origin) return;
   const saved = caches.open(CACHE).then((cache) => cache.match(event.request));
-  const network = fetch(event.request).then(async (response) => {
+  // 'no-cache' asks the server each time, so an update is never mixed with older files.
+  const network = fetch(event.request, { cache: 'no-cache' }).then(async (response) => {
     if (response.ok) {
       const copy = response.clone();
       await caches.open(CACHE).then((cache) => cache.put(event.request, copy)).catch(() => {});
