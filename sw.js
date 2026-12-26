@@ -1,5 +1,5 @@
 // Keeps the app opening with a weak signal. Always tries the network first.
-const CACHE = 'whale-tracker-v1.1';
+const CACHE = 'whale-tracker-v1.1.1';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png'];
 
 self.addEventListener('install', (event) => {
