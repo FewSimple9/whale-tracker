@@ -15,6 +15,3 @@ jobs:
         with:
           node-version: 22
       - run: node --test "tests/*.test.js"
-      - name: Temporary check that GitHub can load sightings
-        run: |
-          node -e "const a=require('./alerts/check.js');fetch('https://acartia.io/api/v1/sightings/current').then(r=>r.json()).then(d=>{const n=d.map(a.parse).filter(Boolean).length;console.log(n);if(!n)process.exit(1)})"
