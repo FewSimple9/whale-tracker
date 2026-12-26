@@ -3,7 +3,7 @@
 const VERSION = '1.3.1'; // bump together with the cache name in sw.js (see README)
 const API = 'https://acartia.io/api/v1/sightings/current'; // last 7 days, no key needed
 // Address of the alerts service (see cloudflare/ and the README). Empty hides the Alerts button.
-const ALERTS_URL = '';
+const ALERTS_URL = 'https://whale-alerts.fewsimple9.workers.dev';
 const TACOMA = { lat: 47.2529, lng: -122.4443 };
 const REFRESH_MS = 5 * 60 * 1000;
 const COLORS = { srkw: '#c2338f', orca: '#1668c7', gray: '#6f7d86', humpback: '#23875a', other: '#d97706' };
