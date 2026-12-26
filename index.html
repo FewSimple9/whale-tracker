@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Tacoma Whale Tracker</title>
-  <meta name="theme-color" content="#0b3550">
+  <meta name="theme-color" content="#0a2e47">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-180.png">
@@ -14,12 +14,18 @@
 </head>
 <body>
   <header>
-    <h1>Tacoma Whale Tracker</h1>
-    <p id="status" role="status">Loading sightings…</p>
+    <img src="icon.svg" alt="" width="44" height="44">
+    <div class="heading">
+      <h1>Tacoma Whale Tracker</h1>
+      <p id="status" role="status">Loading sightings…</p>
+    </div>
+    <button id="refresh" type="button" class="round" aria-label="Refresh sightings" title="Refresh">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>
+    </button>
   </header>
 
   <div class="controls">
-    <label>Seen in last
+    <label class="pill">Last
       <select id="hours">
         <option value="6">6 hours</option>
         <option value="24">24 hours</option>
@@ -27,7 +33,7 @@
         <option value="168">7 days</option>
       </select>
     </label>
-    <label>Within
+    <label class="pill">Within
       <select id="radius">
         <option value="10">10 miles</option>
         <option value="25" selected>25 miles</option>
@@ -35,33 +41,34 @@
         <option value="0">Any distance</option>
       </select>
     </label>
-    <button id="locate" type="button">Use my location</button>
-    <button id="alerts" type="button" aria-pressed="false">Alerts off</button>
-    <button id="refresh" type="button">Refresh</button>
+    <button id="locate" type="button" class="pill">Use my location</button>
+    <button id="alerts" type="button" class="pill" aria-pressed="false">Alerts off</button>
   </div>
 
   <main>
-    <div id="map" aria-label="Map of whale sightings"></div>
-    <section class="side">
+    <div class="map-wrap">
+      <div id="map" aria-label="Map of whale sightings"></div>
       <ul id="legend">
-        <li><i class="srkw"></i>Southern Resident orca</li>
+        <li><i class="srkw"></i>Southern Resident</li>
         <li><i class="orca"></i>Orca</li>
-        <li><i class="gray"></i>Gray whale</li>
+        <li><i class="gray"></i>Gray</li>
         <li><i class="humpback"></i>Humpback</li>
         <li><i class="other"></i>Other</li>
       </ul>
+    </div>
+    <section class="side">
+      <h2>Recent sightings</h2>
       <ol id="list"></ol>
+      <footer>
+        <p>Dots show where people <em>reported</em> seeing whales, not live GPS tracking. Faded dots are older.</p>
+        <p>Data: <a href="https://acartia.io" target="_blank" rel="noopener">Acartia</a> data cooperative,
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
+          <span id="providers"></span></p>
+        <p>Please follow <a href="https://www.bewhalewise.org/" target="_blank" rel="noopener">Be Whale Wise</a>:
+          boats must stay at least 1,000 yards from Southern Residents.</p>
+      </footer>
     </section>
   </main>
-
-  <footer>
-    <p>Dots show where people <em>reported</em> seeing whales, not live GPS tracking. Faded dots are older.</p>
-    <p>Data: <a href="https://acartia.io" target="_blank" rel="noopener">Acartia</a> data cooperative,
-      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
-      <span id="providers"></span>
-      Please follow <a href="https://www.bewhalewise.org/" target="_blank" rel="noopener">Be Whale Wise</a>:
-      boats must stay at least 1,000 yards from Southern Residents.</p>
-  </footer>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>

@@ -24,13 +24,16 @@ let alertsOn = store.get('alerts', false) && 'Notification' in window && Notific
 let lastLoaded = null;
 let failed = false;
 
-const map = L.map('map').setView([home.lat, home.lng], 10);
+const map = L.map('map', { zoomControl: false, attributionControl: false }).setView([home.lat, home.lng], 10);
+L.control.attribution({ position: 'topright' }).addTo(map); // the legend sits at the bottom
+L.control.zoom({ position: 'topleft' }).addTo(map);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 18,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
 }).addTo(map);
 const markers = L.layerGroup().addTo(map);
-const homeMarker = L.marker([home.lat, home.lng], { title: 'Your spot' }).addTo(map).bindPopup('Distances are measured from here');
+const homeIcon = L.divIcon({ className: 'here', iconSize: [16, 16] });
+const homeMarker = L.marker([home.lat, home.lng], { title: 'Your spot', icon: homeIcon }).addTo(map).bindPopup('Distances are measured from here');
 
 function kindOf(type) {
   const t = type.toLowerCase();
@@ -54,13 +57,16 @@ function parse(raw) {
   const lat = Number(raw.latitude);
   const lng = Number(raw.longitude);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Number.isNaN(time.getTime())) return null;
-  const type = String(raw.type || 'Unspecified');
+  const note = String(raw.data_source_comments || '');
+  let type = String(raw.type || 'Unspecified');
+  // Some reports leave the species blank even though the witness names it.
+  if (type === 'Unspecified' && /\borcas?\b/i.test(note)) type = 'Orca';
   return {
     id: String(raw.entry_id || raw.ssemmi_id),
     time, lat, lng, type,
     kind: kindOf(type),
     count: Number(raw.no_sighted) || null,
-    note: String(raw.data_source_comments || ''),
+    note,
     provider: String(raw.data_source_entity || raw.data_source_name || 'Unknown'),
     ref: String(raw.ssemmi_id || ''),
   };
@@ -112,6 +118,7 @@ function render() {
   for (const s of [...shown].reverse()) {
     const age = (Date.now() - s.time) / (hours * 3600000);
     const marker = L.circleMarker([s.lat, s.lng], {
+      className: Date.now() - s.time < 3 * 3600000 ? 'fresh' : '',
       radius: 9, color: '#fff', weight: 2, opacity: Math.max(0.4, 1 - age),
       fillColor: COLORS[s.kind], fillOpacity: Math.max(0.3, 1 - age),
     }).bindPopup(popupFor(s), { maxWidth: 240 }).addTo(markers);
@@ -119,13 +126,25 @@ function render() {
   }
 
   for (const s of shown) {
-    const button = el('button', '', s.kind);
+    const button = el('button', '', `card ${s.kind}`);
     button.type = 'button';
-    button.append(
-      el('strong', title(s)),
-      el('small', `${ago(s.time)} · ${distanceText(s)}`),
-      el('small', s.note),
+
+    const name = el('strong', s.type);
+    if (Date.now() - s.time < 3 * 3600000) name.append(el('span', 'New', 'new'));
+    const row = el('span', '', 'row');
+    row.append(name, el('span', `${milesBetween(home, s).toFixed(1)} mi`, 'distance'));
+
+    const body = el('span');
+    body.append(
+      row,
+      el('span', `${ago(s.time)} · ${when(s.time)}`, 'meta'),
+      el('span', s.note, 'note'),
     );
+    // The square shows how many whales were reported.
+    const badge = el('span', String(s.count ?? '?'), 'badge');
+    badge.title = s.count ? `${s.count} reported` : 'Number not reported';
+    button.append(badge, body);
+
     button.addEventListener('click', () => {
       map.setView([s.lat, s.lng], 12, { animate: false }); // so the popup can pan into view
       byId.get(s.id).openPopup();
