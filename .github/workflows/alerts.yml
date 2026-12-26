@@ -1,0 +1,34 @@
+name: Whale alerts
+
+on:
+  schedule:
+    - cron: '3-58/5 * * * *' # GitHub often starts these late
+  workflow_dispatch:
+    inputs:
+      test:
+        description: Only send a test alert
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: whale-alerts # one at a time, so a report is not sent twice
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node alerts/check.js
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          ALERT_MILES: ${{ vars.ALERT_MILES }}
+          ALERT_LAT: ${{ secrets.ALERT_LAT }}
+          ALERT_LNG: ${{ secrets.ALERT_LNG }}
+          ALERT_TEST: ${{ inputs.test }}

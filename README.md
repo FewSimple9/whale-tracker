@@ -6,7 +6,7 @@ A free map of recent whale sightings around Tacoma and Puget Sound. No app store
 
 - Map and list of reports from the last 7 days, newest first
 - Filter by age and distance from Tacoma or from your location
-- Optional alerts for new nearby reports **while the app is open**
+- Optional alerts for new nearby reports while the app is open, or [while it is closed](#alerts-while-the-app-is-closed)
 - Can be added to a phone's Home Screen
 - Opens with a weak signal or none, showing the last sightings it loaded and when (map background tiles need a connection)
 
@@ -19,6 +19,26 @@ Dots show where people reported seeing whales. This is not GPS tracking.
 3. Open **Settings → Pages**, set Source to **Deploy from a branch**, pick `main` and `/ (root)`, and save.
 4. After a minute or two, open `https://YOUR-USERNAME.github.io/whale-tracker/` on your phone.
 5. iPhone: Share → **Add to Home Screen**. Android: menu → **Add to Home screen**.
+
+## Alerts while the app is closed
+
+A scheduled GitHub job checks for new reports and sends them to the free [ntfy](https://ntfy.sh) app. By default you hear about reports from the last 3 hours within 10 miles of Tacoma.
+
+1. Install **ntfy** on your phone and allow notifications.
+2. In ntfy, subscribe to a topic with a long random name that nobody could guess, such as `whales-` followed by 20 random letters and numbers. Anyone who knows the name can read and send to it.
+3. On GitHub, open the repository's **Settings → Secrets and variables → Actions**, choose **New repository secret**, name it `NTFY_TOPIC` and paste the topic name.
+4. Open **Actions → Whale alerts → Run workflow**, tick **Only send a test alert** and run it. The test should reach your phone.
+
+Optional settings, on the same GitHub page:
+
+- Distance: a **variable** named `ALERT_MILES` (`0` means any distance).
+- Another spot: **secrets** named `ALERT_LAT` and `ALERT_LNG`. This repository is public, so don't put your location in a file.
+
+Things to know:
+
+- Alerts are not instant. GitHub often starts scheduled jobs late and sometimes skips them.
+- GitHub turns scheduled jobs off after 60 days without a change to the repository, and emails you. Turn it back on from the **Actions** tab.
+- To stop alerts, delete the `NTFY_TOPIC` secret.
 
 ## Run it on this computer
 
