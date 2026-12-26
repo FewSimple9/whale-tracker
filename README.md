@@ -6,7 +6,7 @@ A free map of recent whale sightings around Tacoma and Puget Sound. No app store
 
 - Map and list of reports from the last 7 days, newest first
 - Filter by age and distance from Tacoma or from your location
-- Optional alerts for new nearby reports while the app is open, or [while it is closed](#alerts-while-the-app-is-closed)
+- Optional push alerts for new nearby reports, even while the app is closed ([one-time setup](#alerts))
 - Can be added to a phone's Home Screen
 - Opens with a weak signal or none, showing the last sightings it loaded and when (map background tiles need a connection)
 
@@ -20,24 +20,19 @@ Dots show where people reported seeing whales. This is not GPS tracking.
 4. After a minute or two, open `https://YOUR-USERNAME.github.io/whale-tracker/` on your phone.
 5. iPhone: Share → **Add to Home Screen**. Android: menu → **Add to Home screen**.
 
-## Alerts while the app is closed
+## Alerts
 
-A scheduled GitHub job checks for new reports and sends them to the app as push notifications. No other app or account is needed.
+Alerts are ordinary phone notifications: tap **Alerts**, tap **Allow**, and tap again to turn them off. They need a small free service to watch for new reports, set up once:
 
-1. Put the app on your Home Screen and open it from there. On iPhone this is required: in Safari, Share → **Add to Home Screen**.
-2. Pick a distance under **Within**, and tap **Use my location** if you want distances from where you are.
-3. At the bottom of the list, tap **Alerts when the app is closed**, then **Get my setup code**, allow notifications and copy the code.
-4. On GitHub, open the repository's **Settings → Secrets and variables → Actions**, choose **New repository secret**, name it `PUSH_SETUP` and paste the code.
-5. Open **Actions → Whale alerts → Run workflow**, tick **Only send a test alert** and run it. The test should reach your phone.
+1. Merge or push this code to `main`.
+2. Open [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/FewSimple9/whale-tracker/tree/main/cloudflare), sign up for a free Cloudflare account, connect GitHub and choose **Deploy**. There is nothing to fill in or copy. Cloudflare makes its own copy of the `cloudflare` folder in your GitHub account.
+3. Put the service's address (it ends in `.workers.dev`) in `ALERTS_URL` at the top of `app.js`. Until then the app has no Alerts button.
 
-The code holds your phone's push address, a signing key and your spot, so keep it in the secret only. To change the distance or spot, make a new code and replace the secret. To stop alerts, delete the secret.
+On an iPhone, the app must be on the Home Screen (Safari: Share → **Add to Home Screen**).
 
-Things to know:
+The service checks every 3 minutes and uses the distance picked under **Within**, from your pin. It stores each subscribed phone's push address, distance and spot (rounded to about half a mile) in your Cloudflare account, never in this repository.
 
-- Alerts cover reports from the last 3 hours, at most 3 per check, each sent once.
-- Alerts are not instant. GitHub often starts scheduled jobs late and sometimes skips them.
-- GitHub turns scheduled jobs off after 60 days without a change to the repository, and emails you. Turn it back on from the **Actions** tab.
-- If the check says the phone no longer accepts alerts, make a new code.
+Only you need the Cloudflare account. Anyone else just adds the app to their Home Screen, taps **Alerts** and taps **Allow**, with their own spot and distance. The service takes up to 200 phones, limits how fast one internet address can sign up, and drops phones that turn alerts off, stop accepting them or don't open the app for a year. Changes to the `cloudflare` folder here do not reach your copy until it is deployed again.
 
 ## Run it on this computer
 

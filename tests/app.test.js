@@ -97,3 +97,7 @@ test('shows the version on the page and keeps the cache name in step', () => {
   assert.match(read('index.html'), /id="version"/);
   assert.ok(read('sw.js').includes(`'whale-tracker-v${version}'`), 'sw.js cache name does not match VERSION');
 });
+
+test('has no Alerts button until an alerts service is set', () => {
+  assert.strictEqual(elements.alerts.hidden, !vm.runInContext('ALERTS_URL', app));
+});

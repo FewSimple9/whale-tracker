@@ -2,6 +2,8 @@
 
 const VERSION = '1.3'; // bump together with the cache name in sw.js (see README)
 const API = 'https://acartia.io/api/v1/sightings/current'; // last 7 days, no key needed
+// Address of the alerts service (see cloudflare/ and the README). Empty hides the Alerts button.
+const ALERTS_URL = '';
 const TACOMA = { lat: 47.2529, lng: -122.4443 };
 const REFRESH_MS = 5 * 60 * 1000;
 const COLORS = { srkw: '#c2338f', orca: '#1668c7', gray: '#6f7d86', humpback: '#23875a', other: '#d97706' };
@@ -20,7 +22,6 @@ const store = {
 
 let home = store.get('home', TACOMA);
 let sightings = [];
-let seen = null; // ids already loaded, so alerts only fire for new reports
 let alertsOn = store.get('alerts', false) && 'Notification' in window && Notification.permission === 'granted';
 let lastLoaded = null;
 let failed = false;
@@ -207,14 +208,6 @@ function loadedText(time) {
     : `on ${time.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', ...clock })}`;
 }
 
-async function notify(s) {
-  const heading = `${title(s)} ${distanceText(s)}`;
-  const options = { body: `${ago(s.time)}. ${s.note}`, icon: 'icon-180.png', tag: s.id };
-  const worker = await navigator.serviceWorker?.getRegistration();
-  if (worker) worker.showNotification(heading, options); // required on Android
-  else new Notification(heading, options);
-}
-
 async function load() {
   try {
     const response = await fetch(API, { cache: 'no-store' });
@@ -225,17 +218,6 @@ async function load() {
     failed = false;
     fromSaved = false;
     store.set('last', { at: lastLoaded.getTime(), sightings });
-
-    if (alertsOn && seen) {
-      const radius = Number($('radius').value);
-      sightings
-        .filter((s) => !seen.has(s.id) && Date.now() - s.time < 3 * 3600000)
-        .filter((s) => !radius || milesBetween(home, s) <= radius)
-        .sort((a, b) => b.time - a.time)
-        .slice(0, 3)
-        .forEach((s) => notify(s).catch(console.warn));
-    }
-    seen = new Set(sightings.map((s) => s.id));
   } catch (error) {
     console.warn(error);
     failed = true;
@@ -249,6 +231,54 @@ function setHome(spot) {
   homeMarker.setLatLng([spot.lat, spot.lng]);
   map.setView([spot.lat, spot.lng], 10);
   render();
+  updateAlerts();
+}
+
+// Alerts are push notifications, so they arrive with the app closed. The alerts service
+// is told where to send them, and the distance and spot that count as nearby.
+async function alertsService(path, body) {
+  const response = await fetch(`${ALERTS_URL}/${path}`, body && {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
+const pushManager = async () => (await navigator.serviceWorker.ready).pushManager;
+
+const register = (subscription) => alertsService('subscribe', {
+  subscription, miles: Number($('radius').value),
+  // Rounded to about half a mile: the service does not need to know exactly where you are.
+  lat: Math.round(home.lat * 100) / 100, lng: Math.round(home.lng * 100) / 100,
+});
+
+async function turnAlertsOn() {
+  const { publicKey } = await alertsService('key');
+  const manager = await pushManager();
+  const applicationServerKey = Uint8Array.from(atob(publicKey.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  await (await manager.getSubscription())?.unsubscribe(); // it may belong to an older service
+  const subscription = await manager.subscribe({ userVisibleOnly: true, applicationServerKey });
+  await register(subscription.toJSON());
+}
+
+async function turnAlertsOff() {
+  const subscription = await (await pushManager()).getSubscription();
+  if (!subscription) return;
+  await subscription.unsubscribe(); // enough on its own: the service drops addresses that stop working
+  await alertsService('unsubscribe', { endpoint: subscription.endpoint }).catch(console.warn);
+}
+
+// Tells the service about a new distance or spot.
+async function updateAlerts() {
+  if (!ALERTS_URL || !alertsOn) return;
+  try {
+    const subscription = await (await pushManager()).getSubscription();
+    if (subscription) await register(subscription.toJSON());
+    else alertsOn = false;
+  } catch (error) {
+    console.warn(error);
+  }
+  showAlertState();
 }
 
 function showAlertState() {
@@ -256,66 +286,11 @@ function showAlertState() {
   $('alerts').setAttribute('aria-pressed', String(alertsOn));
 }
 
-// Alerts while the app is closed. The phone makes its own signing key and hands it, with
-// its push address, to the scheduled job through a code pasted into a GitHub secret.
-const toBase64url = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer)))
-  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-
-async function makeSetupCode() {
-  const worker = await navigator.serviceWorker.ready;
-  const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
-  const publicKey = await crypto.subtle.exportKey('raw', keys.publicKey);
-  const { d } = await crypto.subtle.exportKey('jwk', keys.privateKey);
-  await (await worker.pushManager.getSubscription())?.unsubscribe(); // it is tied to the old key
-  const subscription = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
-  return JSON.stringify({
-    subscription, publicKey: toBase64url(publicKey), privateKey: d,
-    lat: home.lat, lng: home.lng, miles: Number($('radius').value),
-  });
-}
-
-$('closed-alerts').addEventListener('click', () => {
-  $('setup-result').hidden = true;
-  $('setup-error').textContent = '';
-  $('setup').showModal();
-});
-
-$('make-code').addEventListener('click', async () => {
-  $('setup-error').textContent = '';
-  if (!('PushManager' in window) || !('Notification' in window)) {
-    $('setup-error').textContent = 'This browser cannot do it. On iPhone, open the app in Safari, choose Share, then Add to Home Screen, and open it from there.';
-    return;
-  }
-  try {
-    if ((await Notification.requestPermission()) !== 'granted') {
-      $('setup-error').textContent = 'Notifications are blocked. Allow them for this app in your settings.';
-      return;
-    }
-    $('code').value = await makeSetupCode();
-    $('setup-result').hidden = false;
-    $('copy-code').textContent = 'Copy code';
-    alertsOn = true; // alerts while open too
-    store.set('alerts', true);
-    showAlertState();
-  } catch (error) {
-    console.warn(error);
-    $('setup-error').textContent = "Couldn't set up alerts. Check your connection and try again.";
-  }
-});
-
-$('copy-code').addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText($('code').value);
-    $('copy-code').textContent = 'Copied';
-  } catch {
-    $('code').select(); // copy by hand
-  }
-});
-
 for (const id of ['hours', 'radius']) {
   $(id).value = store.get(id, $(id).value);
   $(id).addEventListener('change', () => { store.set(id, $(id).value); render(); });
 }
+$('radius').addEventListener('change', updateAlerts);
 
 $('refresh').addEventListener('click', load);
 
@@ -328,14 +303,24 @@ $('locate').addEventListener('click', () => {
 });
 
 $('alerts').addEventListener('click', async () => {
-  if (!('Notification' in window)) {
-    return alert('Alerts are not available in this browser. On iPhone, add the app to your Home Screen first.');
+  if (!('PushManager' in window) || !('Notification' in window)) {
+    return alert('To get alerts on iPhone, open this app in Safari, tap Share, then Add to Home Screen, and open it from there.');
   }
+  // Ask first: iPhone only allows this straight from a tap.
   if (!alertsOn && (await Notification.requestPermission()) !== 'granted') {
-    return alert('Notifications are blocked for this site in your browser settings.');
+    return alert('Notifications are blocked. Allow them for this app in your settings.');
   }
-  alertsOn = !alertsOn;
-  store.set('alerts', alertsOn);
+  $('alerts').disabled = true;
+  try {
+    if (alertsOn) await turnAlertsOff();
+    else await turnAlertsOn();
+    alertsOn = !alertsOn;
+    store.set('alerts', alertsOn);
+  } catch (error) {
+    console.warn(error);
+    alert("Couldn't change alerts. Check your connection and try again.");
+  }
+  $('alerts').disabled = false;
   showAlertState();
 });
 
@@ -344,6 +329,8 @@ window.addEventListener('online', load);
 setInterval(load, REFRESH_MS);
 $('version').textContent = `Version ${VERSION}`;
 showAlertState();
+$('alerts').hidden = !ALERTS_URL;
+updateAlerts();
 if (fromSaved) render();
 load();
 
