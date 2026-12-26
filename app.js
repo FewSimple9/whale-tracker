@@ -1,5 +1,6 @@
 'use strict';
 
+const VERSION = '1.1.1'; // bump together with the cache name in sw.js (see README)
 const API = 'https://acartia.io/api/v1/sightings/current'; // last 7 days, no key needed
 const TACOMA = { lat: 47.2529, lng: -122.4443 };
 const REFRESH_MS = 5 * 60 * 1000;
@@ -116,13 +117,17 @@ function popupFor(s) {
   return box;
 }
 
+function filterReports(list, hours, radius, from, now) {
+  return list
+    .filter((s) => now - s.time <= hours * 3600000)
+    .filter((s) => !radius || milesBetween(from, s) <= radius)
+    .sort((a, b) => b.time - a.time);
+}
+
 function render() {
   const hours = Number($('hours').value);
   const radius = Number($('radius').value);
-  const shown = sightings
-    .filter((s) => Date.now() - s.time <= hours * 3600000)
-    .filter((s) => !radius || milesBetween(home, s) <= radius)
-    .sort((a, b) => b.time - a.time);
+  const shown = filterReports(sightings, hours, radius, home, Date.now());
 
   markers.clearLayers();
   $('list').replaceChildren();
@@ -258,6 +263,7 @@ $('alerts').addEventListener('click', async () => {
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 setInterval(load, REFRESH_MS);
+$('version').textContent = `Version ${VERSION}`;
 showAlertState();
 load();
 
