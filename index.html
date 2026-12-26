@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Tacoma Whale Tracker</title>
+  <meta name="theme-color" content="#0b3550">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Tacoma Whale Tracker</h1>
+    <p id="status" role="status">Loading sightings…</p>
+  </header>
+
+  <div class="controls">
+    <label>Seen in last
+      <select id="hours">
+        <option value="6">6 hours</option>
+        <option value="24">24 hours</option>
+        <option value="72" selected>3 days</option>
+        <option value="168">7 days</option>
+      </select>
+    </label>
+    <label>Within
+      <select id="radius">
+        <option value="10">10 miles</option>
+        <option value="25" selected>25 miles</option>
+        <option value="50">50 miles</option>
+        <option value="0">Any distance</option>
+      </select>
+    </label>
+    <button id="locate" type="button">Use my location</button>
+    <button id="alerts" type="button" aria-pressed="false">Alerts off</button>
+    <button id="refresh" type="button">Refresh</button>
+  </div>
+
+  <main>
+    <div id="map" aria-label="Map of whale sightings"></div>
+    <section class="side">
+      <ul id="legend">
+        <li><i class="srkw"></i>Southern Resident orca</li>
+        <li><i class="orca"></i>Orca</li>
+        <li><i class="gray"></i>Gray whale</li>
+        <li><i class="humpback"></i>Humpback</li>
+        <li><i class="other"></i>Other</li>
+      </ul>
+      <ol id="list"></ol>
+    </section>
+  </main>
+
+  <footer>
+    <p>Dots show where people <em>reported</em> seeing whales, not live GPS tracking. Faded dots are older.</p>
+    <p>Data: <a href="https://acartia.io" target="_blank" rel="noopener">Acartia</a> data cooperative,
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
+      <span id="providers"></span>
+      Please follow <a href="https://www.bewhalewise.org/" target="_blank" rel="noopener">Be Whale Wise</a>:
+      boats must stay at least 1,000 yards from Southern Residents.</p>
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="app.js"></script>
+</body>
+</html>

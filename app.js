@@ -1,0 +1,232 @@
+'use strict';
+
+const API = 'https://acartia.io/api/v1/sightings/current'; // last 7 days, no key needed
+const TACOMA = { lat: 47.2529, lng: -122.4443 };
+const REFRESH_MS = 5 * 60 * 1000;
+const COLORS = { srkw: '#c2338f', orca: '#1668c7', gray: '#6f7d86', humpback: '#23875a', other: '#d97706' };
+
+const $ = (id) => document.getElementById(id);
+
+// Settings are remembered on this device; storage can be blocked, so fail quietly.
+const store = {
+  get(key, fallback) {
+    try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+  },
+  set(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* ignore */ }
+  },
+};
+
+let home = store.get('home', TACOMA);
+let sightings = [];
+let seen = null; // ids already loaded, so alerts only fire for new reports
+let alertsOn = store.get('alerts', false) && 'Notification' in window && Notification.permission === 'granted';
+let lastLoaded = null;
+let failed = false;
+
+const map = L.map('map').setView([home.lat, home.lng], 10);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 18,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+}).addTo(map);
+const markers = L.layerGroup().addTo(map);
+const homeMarker = L.marker([home.lat, home.lng], { title: 'Your spot' }).addTo(map).bindPopup('Distances are measured from here');
+
+function kindOf(type) {
+  const t = type.toLowerCase();
+  if (t.includes('southern resident')) return 'srkw';
+  if (t.includes('orca') || t.includes('killer')) return 'orca';
+  if (t.includes('gray') || t.includes('grey')) return 'gray';
+  if (t.includes('humpback')) return 'humpback';
+  return 'other';
+}
+
+function milesBetween(a, b) {
+  const rad = Math.PI / 180;
+  const h = Math.sin((b.lat - a.lat) * rad / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lng - a.lng) * rad / 2) ** 2;
+  return 7917.6 * Math.asin(Math.sqrt(h));
+}
+
+function parse(raw) {
+  // "created" is UTC, written as "YYYY-MM-DD HH:MM:SS"
+  const time = new Date(String(raw.created).replace(' ', 'T') + 'Z');
+  const lat = Number(raw.latitude);
+  const lng = Number(raw.longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Number.isNaN(time.getTime())) return null;
+  const type = String(raw.type || 'Unspecified');
+  return {
+    id: String(raw.entry_id || raw.ssemmi_id),
+    time, lat, lng, type,
+    kind: kindOf(type),
+    count: Number(raw.no_sighted) || null,
+    note: String(raw.data_source_comments || ''),
+    provider: String(raw.data_source_entity || raw.data_source_name || 'Unknown'),
+    ref: String(raw.ssemmi_id || ''),
+  };
+}
+
+function ago(time) {
+  const mins = Math.max(0, Math.round((Date.now() - time) / 60000));
+  if (mins < 60) return `${mins} min ago`;
+  if (mins < 1440) return `${Math.floor(mins / 60)} hr ${mins % 60} min ago`;
+  const days = Math.floor(mins / 1440);
+  return `${days} day${days > 1 ? 's' : ''} ago`;
+}
+
+const when = (time) => time.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+const title = (s) => (s.count ? `${s.type} × ${s.count}` : s.type);
+const distanceText = (s) => `${milesBetween(home, s).toFixed(1)} mi away`;
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text; // report text is never treated as HTML
+  if (className) node.className = className;
+  return node;
+}
+
+function popupFor(s) {
+  const box = el('div', '', 'popup');
+  box.append(
+    el('strong', title(s)),
+    el('div', `${when(s.time)} · ${ago(s.time)} · ${distanceText(s)}`),
+    el('div', s.note),
+    el('small', `Source: ${s.provider} via Acartia${s.ref ? ` (${s.ref})` : ''}`),
+  );
+  return box;
+}
+
+function render() {
+  const hours = Number($('hours').value);
+  const radius = Number($('radius').value);
+  const shown = sightings
+    .filter((s) => Date.now() - s.time <= hours * 3600000)
+    .filter((s) => !radius || milesBetween(home, s) <= radius)
+    .sort((a, b) => b.time - a.time);
+
+  markers.clearLayers();
+  $('list').replaceChildren();
+
+  // Draw oldest first so the newest reports sit on top.
+  const byId = new Map();
+  for (const s of [...shown].reverse()) {
+    const age = (Date.now() - s.time) / (hours * 3600000);
+    const marker = L.circleMarker([s.lat, s.lng], {
+      radius: 9, color: '#fff', weight: 2, opacity: Math.max(0.4, 1 - age),
+      fillColor: COLORS[s.kind], fillOpacity: Math.max(0.3, 1 - age),
+    }).bindPopup(popupFor(s), { maxWidth: 240 }).addTo(markers);
+    byId.set(s.id, marker);
+  }
+
+  for (const s of shown) {
+    const button = el('button', '', s.kind);
+    button.type = 'button';
+    button.append(
+      el('strong', title(s)),
+      el('small', `${ago(s.time)} · ${distanceText(s)}`),
+      el('small', s.note),
+    );
+    button.addEventListener('click', () => {
+      map.setView([s.lat, s.lng], 12, { animate: false }); // so the popup can pan into view
+      byId.get(s.id).openPopup();
+    });
+    const item = el('li');
+    item.append(button);
+    $('list').append(item);
+  }
+  if (!shown.length && lastLoaded) {
+    $('list').append(el('li', 'No reports match. Try a longer time or a wider distance.', 'empty'));
+  }
+
+  const latest = shown[0] ? ` Latest ${ago(shown[0].time)}.` : '';
+  const updated = lastLoaded ? lastLoaded.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
+  if (failed) {
+    $('status').textContent = updated
+      ? `Couldn't refresh. Showing reports loaded at ${updated}.`
+      : "Couldn't load sightings. Check your connection and tap Refresh.";
+  } else {
+    $('status').textContent = `${shown.length} report${shown.length === 1 ? '' : 's'}.${latest} Updated ${updated}.`;
+  }
+}
+
+async function notify(s) {
+  const heading = `${title(s)} ${distanceText(s)}`;
+  const options = { body: `${ago(s.time)}. ${s.note}`, icon: 'icon-180.png', tag: s.id };
+  const worker = await navigator.serviceWorker?.getRegistration();
+  if (worker) worker.showNotification(heading, options); // required on Android
+  else new Notification(heading, options);
+}
+
+async function load() {
+  try {
+    const response = await fetch(API, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    sightings = data.map(parse).filter(Boolean);
+    lastLoaded = new Date();
+    failed = false;
+
+    if (alertsOn && seen) {
+      const radius = Number($('radius').value);
+      sightings
+        .filter((s) => !seen.has(s.id) && Date.now() - s.time < 3 * 3600000)
+        .filter((s) => !radius || milesBetween(home, s) <= radius)
+        .sort((a, b) => b.time - a.time)
+        .slice(0, 3)
+        .forEach((s) => notify(s).catch(console.warn));
+    }
+    seen = new Set(sightings.map((s) => s.id));
+    $('providers').textContent = `Providers: ${[...new Set(sightings.map((s) => s.provider))].join(', ')}.`;
+  } catch (error) {
+    console.warn(error);
+    failed = true;
+  }
+  render();
+}
+
+function setHome(spot) {
+  home = spot;
+  store.set('home', spot);
+  homeMarker.setLatLng([spot.lat, spot.lng]);
+  map.setView([spot.lat, spot.lng], 10);
+  render();
+}
+
+function showAlertState() {
+  $('alerts').textContent = alertsOn ? 'Alerts on' : 'Alerts off';
+  $('alerts').setAttribute('aria-pressed', String(alertsOn));
+}
+
+for (const id of ['hours', 'radius']) {
+  $(id).value = store.get(id, $(id).value);
+  $(id).addEventListener('change', () => { store.set(id, $(id).value); render(); });
+}
+
+$('refresh').addEventListener('click', load);
+
+$('locate').addEventListener('click', () => {
+  if (!navigator.geolocation) return alert('This device does not offer location.');
+  navigator.geolocation.getCurrentPosition(
+    (pos) => setHome({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+    () => alert("Couldn't get your location. Distances are still measured from the pin."),
+  );
+});
+
+$('alerts').addEventListener('click', async () => {
+  if (!('Notification' in window)) {
+    return alert('Alerts are not available in this browser. On iPhone, add the app to your Home Screen first.');
+  }
+  if (!alertsOn && (await Notification.requestPermission()) !== 'granted') {
+    return alert('Notifications are blocked for this site in your browser settings.');
+  }
+  alertsOn = !alertsOn;
+  store.set('alerts', alertsOn);
+  showAlertState();
+});
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+setInterval(load, REFRESH_MS);
+showAlertState();
+load();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.warn);

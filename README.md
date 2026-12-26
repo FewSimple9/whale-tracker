@@ -1,0 +1,35 @@
+# Tacoma Whale Tracker
+
+A free map of recent whale sightings around Tacoma and Puget Sound. No app store, no account, no API key.
+
+**Open it:** https://fewsimple9.github.io/whale-tracker/
+
+- Map and list of reports from the last 7 days, newest first
+- Filter by age and distance from Tacoma or from your location
+- Optional alerts for new nearby reports **while the app is open**
+- Can be added to a phone's Home Screen
+
+Dots show where people reported seeing whales. This is not GPS tracking.
+
+## Put it on your phone (GitHub Pages)
+
+1. Sign in at github.com and create a new **public** repository named `whale-tracker`.
+2. Choose **uploading an existing file**, drag in all the files from this folder, and commit.
+3. Open **Settings → Pages**, set Source to **Deploy from a branch**, pick `main` and `/ (root)`, and save.
+4. After a minute or two, open `https://YOUR-USERNAME.github.io/whale-tracker/` on your phone.
+5. iPhone: Share → **Add to Home Screen**. Android: menu → **Add to Home screen**.
+
+## Run it on this computer
+
+```
+python -m http.server 8765
+```
+
+Then open http://localhost:8765. Opening `index.html` by double-clicking is not supported.
+
+## Data and credits
+
+- Sightings: [Acartia](https://acartia.io) data cooperative, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Each report names its provider.
+- Map: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, drawn with [Leaflet](https://leafletjs.com).
+
+Please watch whales responsibly: [Be Whale Wise](https://www.bewhalewise.org/).
