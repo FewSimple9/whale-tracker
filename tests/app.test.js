@@ -32,7 +32,7 @@ const app = vm.createContext({
     createElement: () => anything(),
     addEventListener: () => {},
   },
-  window: {},
+  window: { addEventListener: () => {} },
   navigator: {},
   localStorage: { getItem: () => null, setItem: () => {} },
   fetch: () => new Promise(() => {}), // never answers, so tests stay offline

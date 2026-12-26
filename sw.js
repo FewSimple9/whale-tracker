@@ -1,24 +1,39 @@
-// Keeps the app opening with a weak signal. Always tries the network first.
-const CACHE = 'whale-tracker-v1.1.1';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png'];
+// Keeps the app opening with a weak signal or none. Tries the network first.
+const CACHE = 'whale-tracker-v1.2';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png',
+  'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css'];
+const SLOW_MS = 3000; // then use the saved copy
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' })))));
+});
+
+// Remove this app's older caches. Other apps share the github.io origin, so leave theirs alone.
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) => Promise.all(
+      keys.filter((key) => key.startsWith('whale-tracker-') && key !== CACHE).map((key) => caches.delete(key)),
+    )),
+  );
 });
 
 self.addEventListener('fetch', (event) => {
   // Only this app's own files are cached; sightings and map tiles go straight to the network.
   if (event.request.method !== 'GET' || new URL(event.request.url).origin !== location.origin) return;
+  const saved = caches.open(CACHE).then((cache) => cache.match(event.request));
+  // 'no-cache' asks the server each time, so an update is never mixed with older files.
+  const network = fetch(event.request, { cache: 'no-cache' }).then(async (response) => {
+    if (response.ok) {
+      const copy = response.clone();
+      await caches.open(CACHE).then((cache) => cache.put(event.request, copy)).catch(() => {});
+    }
+    return response;
+  });
+  const slow = new Promise((resolve) => setTimeout(resolve, SLOW_MS)).then(() => saved);
+  event.waitUntil(network.catch(() => {})); // a slow answer still updates the cache
   event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-        }
-        return response;
-      })
-      .catch(() => caches.match(event.request)),
+    Promise.race([network, slow.then((copy) => copy || network)])
+      .catch(() => saved.then((copy) => copy || Response.error())),
   );
 });
 
