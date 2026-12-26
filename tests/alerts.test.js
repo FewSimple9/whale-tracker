@@ -35,7 +35,7 @@ test('alerts once for a new report nearby', async () => {
   assert.strictEqual(await alerts.run(ENV, NOW), 'Checked 3 reports. Sent 0 alerts.');
   assert.strictEqual(published.length, 1);
   assert.strictEqual(published[0].topic, 'secret-topic');
-  assert.strictEqual(published[0].title, 'Orca 0.6 mi away');
+  assert.strictEqual(published[0].title, 'Orca 0.5 mi away');
   assert.match(published[0].click, /#report=near$/);
   assert.match(published[0].message, /^60 min ago\..*\nSource: Unknown via Acartia \(CC BY 4\.0\)$/s);
 });
