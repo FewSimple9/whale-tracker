@@ -1,5 +1,5 @@
 // Keeps the app opening with a weak signal or none. Tries the network first.
-const CACHE = 'whale-tracker-v1.3';
+const CACHE = 'whale-tracker-v1.3.1';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css'];
 const SLOW_MS = 3000; // then use the saved copy
