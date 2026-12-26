@@ -23,6 +23,15 @@ let seen = null; // ids already loaded, so alerts only fire for new reports
 let alertsOn = store.get('alerts', false) && 'Notification' in window && Notification.permission === 'granted';
 let lastLoaded = null;
 let failed = false;
+let fromSaved = false; // showing the copy saved on this device, not a fresh load
+
+// Start with the last good load, so there is something to see with a weak signal or none.
+const saved = store.get('last', null);
+if (saved?.sightings?.length) {
+  sightings = saved.sightings.map((s) => ({ ...s, time: new Date(s.time) }));
+  lastLoaded = new Date(saved.at);
+  fromSaved = true;
+}
 
 const map = L.map('map', { zoomControl: false, attributionControl: false }).setView([home.lat, home.lng], 10);
 L.control.attribution({ position: 'topright' }).addTo(map); // the legend sits at the bottom
@@ -158,14 +167,29 @@ function render() {
   }
 
   const latest = shown[0] ? ` Latest ${ago(shown[0].time)}.` : '';
-  const updated = lastLoaded ? lastLoaded.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
+  const updated = lastLoaded ? loadedText(lastLoaded) : null;
   if (failed) {
+    const problem = navigator.onLine ? "Couldn't refresh." : 'You are offline.';
     $('status').textContent = updated
-      ? `Couldn't refresh. Showing reports loaded at ${updated}.`
+      ? `${problem} Showing reports loaded ${updated}.`
       : "Couldn't load sightings. Check your connection and tap Refresh.";
-  } else {
+  } else if (fromSaved) {
+    $('status').textContent = `Showing reports loaded ${updated}. Checking for new ones…`;
+  } else if (updated) {
     $('status').textContent = `${shown.length} report${shown.length === 1 ? '' : 's'}.${latest} Updated ${updated}.`;
   }
+}
+
+// The time alone for today, with the date for anything older.
+function loadedText(time) {
+  const clock = { hour: 'numeric', minute: '2-digit' };
+  return time.toDateString() === new Date().toDateString()
+    ? `at ${time.toLocaleTimeString([], clock)}`
+    : `on ${time.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', ...clock })}`;
+}
+
+function showProviders() {
+  $('providers').textContent = `Providers: ${[...new Set(sightings.map((s) => s.provider))].join(', ')}.`;
 }
 
 async function notify(s) {
@@ -184,6 +208,8 @@ async function load() {
     sightings = data.map(parse).filter(Boolean);
     lastLoaded = new Date();
     failed = false;
+    fromSaved = false;
+    store.set('last', { at: lastLoaded.getTime(), sightings });
 
     if (alertsOn && seen) {
       const radius = Number($('radius').value);
@@ -195,7 +221,7 @@ async function load() {
         .forEach((s) => notify(s).catch(console.warn));
     }
     seen = new Set(sightings.map((s) => s.id));
-    $('providers').textContent = `Providers: ${[...new Set(sightings.map((s) => s.provider))].join(', ')}.`;
+    showProviders();
   } catch (error) {
     console.warn(error);
     failed = true;
@@ -244,8 +270,13 @@ $('alerts').addEventListener('click', async () => {
 });
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+window.addEventListener('online', load);
 setInterval(load, REFRESH_MS);
 showAlertState();
+if (fromSaved) {
+  showProviders();
+  render();
+}
 load();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.warn);
