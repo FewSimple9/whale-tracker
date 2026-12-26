@@ -91,13 +91,27 @@ function el(tag, text, className) {
   return node;
 }
 
+function link(text, href) {
+  const a = el('a', text);
+  Object.assign(a, { href, target: '_blank', rel: 'noopener' });
+  return a;
+}
+
+// The sightings are CC BY 4.0, which asks for a credit and a link to the license.
+function credit(s) {
+  const line = el('small', `Source: ${s.provider} via `);
+  line.append(link('Acartia', 'https://acartia.io'), ', ', link('CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'));
+  if (s.ref) line.append(` (${s.ref})`);
+  return line;
+}
+
 function popupFor(s) {
   const box = el('div', '', 'popup');
   box.append(
     el('strong', title(s)),
     el('div', `${when(s.time)} · ${ago(s.time)} · ${distanceText(s)}`),
     el('div', s.note),
-    el('small', `Source: ${s.provider} via Acartia${s.ref ? ` (${s.ref})` : ''}`),
+    credit(s),
   );
   return box;
 }
@@ -195,7 +209,6 @@ async function load() {
         .forEach((s) => notify(s).catch(console.warn));
     }
     seen = new Set(sightings.map((s) => s.id));
-    $('providers').textContent = `Providers: ${[...new Set(sightings.map((s) => s.provider))].join(', ')}.`;
   } catch (error) {
     console.warn(error);
     failed = true;
