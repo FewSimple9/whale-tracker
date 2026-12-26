@@ -44,7 +44,13 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
 }).addTo(map);
 const markers = L.layerGroup().addTo(map);
 const homeIcon = L.divIcon({ className: 'here', iconSize: [16, 16] });
-const homeMarker = L.marker([home.lat, home.lng], { title: 'Your spot', icon: homeIcon }).addTo(map).bindPopup('Distances are measured from here');
+const homeMarker = L.marker([home.lat, home.lng], { title: 'Your spot', icon: homeIcon, draggable: true })
+  .addTo(map).bindPopup('Distances are measured from here. Drag the pin to move it.');
+// A computer often can't work out where it is, so the pin can be dragged to your spot instead.
+homeMarker.on('dragend', () => {
+  const spot = homeMarker.getLatLng();
+  setHome({ lat: spot.lat, lng: spot.lng }, false);
+});
 
 function kindOf(type) {
   const t = type.toLowerCase();
@@ -225,11 +231,11 @@ async function load() {
   render();
 }
 
-function setHome(spot) {
+function setHome(spot, recenter = true) {
   home = spot;
   store.set('home', spot);
   homeMarker.setLatLng([spot.lat, spot.lng]);
-  map.setView([spot.lat, spot.lng], 10);
+  if (recenter) map.setView([spot.lat, spot.lng], 10);
   render();
   updateAlerts();
 }
@@ -294,11 +300,20 @@ $('radius').addEventListener('change', updateAlerts);
 
 $('refresh').addEventListener('click', load);
 
+// Says why location failed, so it is clear whether to change a setting or just move the pin.
+function locationProblem(error) {
+  const pin = 'Distances are still measured from the pin, and you can drag the pin to your spot.';
+  if (error?.code === 1) return `Location is blocked for this site. Allow Location from the icon next to the address bar, then try again. ${pin}`;
+  if (error?.code === 3) return `Finding your location took too long. Try again. ${pin}`;
+  return `This browser couldn't work out where you are. On a computer that is usually a browser or Windows location setting. ${pin}`;
+}
+
 $('locate').addEventListener('click', () => {
-  if (!navigator.geolocation) return alert('This device does not offer location.');
+  if (!navigator.geolocation) return alert(`This device does not offer location. ${locationProblem()}`);
   navigator.geolocation.getCurrentPosition(
     (pos) => setHome({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-    () => alert("Couldn't get your location. Distances are still measured from the pin."),
+    (error) => alert(locationProblem(error)),
+    { timeout: 15000, maximumAge: 300000 },
   );
 });
 
