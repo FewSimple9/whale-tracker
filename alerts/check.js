@@ -1,15 +1,19 @@
 'use strict';
 
-// Sends a phone notification through ntfy for each new whale report nearby.
+// Sends a push notification to the Whale Tracker app for each new report nearby.
 // Runs on a schedule (.github/workflows/alerts.yml), or anywhere with Node 22.
-// The topic and location come from the environment, never from this public repository.
+// The phone's address, key and location come from the setup code the app makes,
+// kept in a secret. Nothing private is in this public repository or its logs.
+
+const crypto = require('node:crypto');
+const fs = require('node:fs');
 
 const API = 'https://acartia.io/api/v1/sightings/current';
 const APP = 'https://fewsimple9.github.io/whale-tracker/';
 const TACOMA = { lat: 47.2529, lng: -122.4443 };
 const MILES = 10;
 const MAX_AGE_MS = 3 * 3600000; // the same "new" window as the app
-const HISTORY = '12h'; // how long ntfy.sh keeps messages, so must be longer than MAX_AGE_MS
+const REMEMBER = 200; // ids of sent reports, far more than MAX_AGE_MS ever holds
 const MAX_PER_RUN = 3;
 
 function parse(raw) {
@@ -37,30 +41,87 @@ function milesBetween(a, b) {
   return 7917.6 * Math.asin(Math.sqrt(h));
 }
 
-// Empty settings mean "use the default". A radius of 0 means any distance.
+// Reads the setup code from the app: where to push, the key to sign with, and what counts as nearby.
 function settings(env) {
-  const number = (name, fallback) => {
-    const text = (env[name] || '').trim();
-    if (!text) return fallback;
-    const value = Number(text);
-    if (!Number.isFinite(value)) throw new Error(`${name} is not a number`);
-    return value;
-  };
+  const text = (env.PUSH_SETUP || '').trim();
+  if (!text) return null;
+  let code;
+  try { code = JSON.parse(text); } catch { code = null; } // the parse error would quote the secret
+  const { subscription: to, publicKey, privateKey } = code || {};
+  if (!to?.endpoint?.startsWith('https://') || !to.keys?.p256dh || !to.keys?.auth || !publicKey || !privateKey) {
+    throw new Error('PUSH_SETUP is not a whole setup code. Copy a new one from the app.');
+  }
+  const finite = (value, fallback) => (Number.isFinite(value) ? value : fallback);
   return {
-    topic: (env.NTFY_TOPIC || '').trim(),
-    server: (env.NTFY_SERVER || '').trim().replace(/\/+$/, '') || 'https://ntfy.sh',
-    home: { lat: number('ALERT_LAT', TACOMA.lat), lng: number('ALERT_LNG', TACOMA.lng) },
-    miles: number('ALERT_MILES', MILES),
-    test: env.ALERT_TEST === 'true',
+    subscription: to,
+    publicKey,
+    privateKey,
+    home: { lat: finite(code.lat, TACOMA.lat), lng: finite(code.lng, TACOMA.lng) },
+    miles: finite(code.miles, MILES), // 0 means any distance
   };
 }
 
-// The link on each alert names its report, which is how a later run knows it was sent.
-const linkFor = (s) => `${APP}#report=${encodeURIComponent(s.id)}`;
+const bytes = (text) => Buffer.from(text, 'base64url');
+const hkdf = (key, salt, info, length) => Buffer.from(crypto.hkdfSync('sha256', key, salt, info, length));
+
+// Web Push message encryption (RFC 8291), so only this phone can read the alert.
+function encrypt(text, { p256dh, auth }) {
+  const phone = bytes(p256dh);
+  const server = crypto.createECDH('prime256v1');
+  const serverKey = server.generateKeys();
+  const salt = crypto.randomBytes(16);
+  const info = Buffer.concat([Buffer.from('WebPush: info\0'), phone, serverKey]);
+  const secret = hkdf(server.computeSecret(phone), bytes(auth), info, 32);
+  const cipher = crypto.createCipheriv(
+    'aes-128-gcm',
+    hkdf(secret, salt, 'Content-Encoding: aes128gcm\0', 16),
+    hkdf(secret, salt, 'Content-Encoding: nonce\0', 12),
+  );
+  const body = Buffer.concat([cipher.update(text), cipher.update(Buffer.from([2])), cipher.final(), cipher.getAuthTag()]);
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(4096);
+  return Buffer.concat([salt, size, Buffer.from([serverKey.length]), serverKey, body]);
+}
+
+// Proves to the push service that the sender holds the key the phone subscribed with (RFC 8292).
+function authorization({ subscription, publicKey, privateKey }, now) {
+  const point = bytes(publicKey);
+  const key = crypto.createPrivateKey({
+    format: 'jwk',
+    key: {
+      kty: 'EC', crv: 'P-256', d: privateKey,
+      x: point.subarray(1, 33).toString('base64url'), y: point.subarray(33).toString('base64url'),
+    },
+  });
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const claims = { aud: new URL(subscription.endpoint).origin, exp: Math.floor(now / 1000) + 12 * 3600, sub: APP };
+  const unsigned = `${encode({ typ: 'JWT', alg: 'ES256' })}.${encode(claims)}`;
+  const signature = crypto.sign('sha256', Buffer.from(unsigned), { key, dsaEncoding: 'ieee-p1363' });
+  return `vapid t=${unsigned}.${signature.toString('base64url')}, k=${publicKey}`;
+}
+
+async function push(config, note, now) {
+  const response = await fetch(config.subscription.endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: authorization(config, now),
+      'Content-Encoding': 'aes128gcm',
+      TTL: String(MAX_AGE_MS / 1000),
+      Urgency: 'high',
+    },
+    body: encrypt(JSON.stringify(note), config.subscription.keys),
+    signal: AbortSignal.timeout(20000),
+  });
+  // A failed run makes GitHub send an email, which is how an expired setup gets noticed.
+  if (response.status === 404 || response.status === 410) {
+    throw new Error('The phone no longer accepts alerts. Copy a new setup code from the app.');
+  }
+  if (!response.ok) throw new Error(`Sending the alert failed with HTTP ${response.status}`); // never log the address
+}
 
 function newReports(reports, sent, { home, miles }, now) {
   return reports
-    .filter((s) => now - s.time <= MAX_AGE_MS && !sent.has(linkFor(s)))
+    .filter((s) => now - s.time <= MAX_AGE_MS && !sent.has(s.id))
     .filter((s) => !miles || milesBetween(home, s) <= miles)
     .sort((a, b) => b.time - a.time)
     .slice(0, MAX_PER_RUN);
@@ -71,44 +132,42 @@ function message(s, { home }, now) {
   const minutes = Math.max(0, Math.round((now - s.time) / 60000));
   return {
     title: `${title} ${milesBetween(home, s).toFixed(1)} mi away`,
-    message: `${minutes} min ago. ${s.note.slice(0, 500)}\nSource: ${s.provider} via Acartia (CC BY 4.0)`,
-    click: linkFor(s),
-    tags: ['whale'],
+    body: `${minutes} min ago. ${s.note.slice(0, 500)}\nSource: ${s.provider} via Acartia (CC BY 4.0)`,
+    tag: s.id, // the same tag the open app uses, so one report shows once
   };
 }
 
-async function request(what, url, options) {
-  const response = await fetch(url, { ...options, signal: AbortSignal.timeout(20000) });
-  if (!response.ok) throw new Error(`${what} failed with HTTP ${response.status}`); // never log the URL: it holds the topic
-  return response;
+// The ids already sent, kept between runs. A missing or damaged file starts over.
+function readSent(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return []; }
 }
 
 async function run(env, now = Date.now()) {
   const config = settings(env);
-  if (!config.topic) return 'Alerts are not set up: add the NTFY_TOPIC secret. See README.md.';
+  if (!config) return 'Alerts are not set up: add the PUSH_SETUP secret. See README.md.';
 
-  const publish = (body) => request('Sending the alert', config.server, {
-    method: 'POST', body: JSON.stringify({ topic: config.topic, ...body }),
-  });
-
-  if (config.test) {
-    await publish({ title: 'Whale alerts are working', message: 'This is a test.', click: APP, tags: ['whale'] });
+  if (env.ALERT_TEST === 'true') {
+    await push(config, { title: 'Whale alerts are working', body: 'This is a test.', tag: 'test' }, now);
     return 'Sent a test alert.';
   }
 
-  const data = await (await request('Loading sightings', API)).json();
-  const reports = data.map(parse).filter(Boolean);
+  const response = await fetch(API, { signal: AbortSignal.timeout(20000) });
+  if (!response.ok) throw new Error(`Loading sightings failed with HTTP ${response.status}`);
+  const reports = (await response.json()).map(parse).filter(Boolean);
 
-  // If this fails the run stops, because sending without it could repeat alerts.
-  const history = await (await request('Reading sent alerts', `${config.server}/${encodeURIComponent(config.topic)}/json?poll=1&since=${HISTORY}`)).text();
-  const sent = new Set(history.split('\n').filter(Boolean).map((line) => JSON.parse(line).click));
-
-  const fresh = newReports(reports, sent, config, now);
-  for (const s of fresh.reverse()) await publish(message(s, config, now)); // newest arrives last, on top
+  const file = env.SENT_FILE || '.whale-sent.json';
+  const sent = readSent(file);
+  const fresh = newReports(reports, new Set(sent), config, now);
+  for (const s of fresh.reverse()) { // newest arrives last, on top
+    await push(config, message(s, config, now), now);
+    sent.push(s.id);
+    fs.writeFileSync(file, JSON.stringify(sent.slice(-REMEMBER))); // after each one, in case the next fails
+    if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, 'changed=true\n');
+  }
   return `Checked ${reports.length} reports. Sent ${fresh.length} alert${fresh.length === 1 ? '' : 's'}.`;
 }
 
-module.exports = { parse, milesBetween, settings, newReports, message, linkFor, run };
+module.exports = { parse, milesBetween, settings, encrypt, authorization, newReports, message, run };
 
 if (require.main === module) {
   run(process.env).then(console.log, (error) => {

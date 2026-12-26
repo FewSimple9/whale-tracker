@@ -25,10 +25,19 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: node alerts/check.js
+      # Remembers which reports were already sent, so none repeats.
+      - uses: actions/cache/restore@v6
+        with:
+          path: .whale-sent.json
+          key: whale-sent-${{ github.run_id }}
+          restore-keys: whale-sent-
+      - id: check
+        run: node alerts/check.js
         env:
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          ALERT_MILES: ${{ vars.ALERT_MILES }}
-          ALERT_LAT: ${{ secrets.ALERT_LAT }}
-          ALERT_LNG: ${{ secrets.ALERT_LNG }}
+          PUSH_SETUP: ${{ secrets.PUSH_SETUP }}
           ALERT_TEST: ${{ inputs.test }}
+      - uses: actions/cache/save@v6
+        if: always() && steps.check.outputs.changed == 'true'
+        with:
+          path: .whale-sent.json
+          key: whale-sent-${{ github.run_id }}

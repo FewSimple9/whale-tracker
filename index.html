@@ -60,10 +60,26 @@
       <ol id="list"></ol>
       <footer>
         <p>Dots show where people <em>reported</em> seeing whales, not live GPS tracking. Faded dots are older.</p>
+        <p><button id="closed-alerts" type="button" class="pill">Alerts when the app is closed</button></p>
         <p id="version"></p>
       </footer>
     </section>
   </main>
+
+  <dialog id="setup" aria-labelledby="setup-title">
+    <h2 id="setup-title">Alerts when the app is closed</h2>
+    <p>Alerts will use the distance picked under <strong>Within</strong>, measured from your pin. On iPhone, this works only from the Home Screen.</p>
+    <p><button id="make-code" type="button" class="pill">Get my setup code</button></p>
+    <p id="setup-error" role="alert"></p>
+    <div id="setup-result" hidden>
+      <textarea id="code" readonly rows="4" aria-label="Setup code"></textarea>
+      <p><button id="copy-code" type="button" class="pill">Copy code</button></p>
+      <p>Keep this code private. Save it on GitHub as a secret named <strong>PUSH_SETUP</strong>:
+        <a href="https://github.com/FewSimple9/whale-tracker/settings/secrets/actions" target="_blank" rel="noopener">open the secrets page</a>.
+        A new code replaces the old one.</p>
+    </div>
+    <form method="dialog"><button class="pill">Close</button></form>
+  </dialog>
 
   <script src="vendor/leaflet/leaflet.js"></script>
   <script src="app.js"></script>

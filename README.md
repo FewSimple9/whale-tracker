@@ -22,23 +22,22 @@ Dots show where people reported seeing whales. This is not GPS tracking.
 
 ## Alerts while the app is closed
 
-A scheduled GitHub job checks for new reports and sends them to the free [ntfy](https://ntfy.sh) app. By default you hear about reports from the last 3 hours within 10 miles of Tacoma.
+A scheduled GitHub job checks for new reports and sends them to the app as push notifications. No other app or account is needed.
 
-1. Install **ntfy** on your phone and allow notifications.
-2. In ntfy, subscribe to a topic with a long random name that nobody could guess, such as `whales-` followed by 20 random letters and numbers. Anyone who knows the name can read and send to it.
-3. On GitHub, open the repository's **Settings → Secrets and variables → Actions**, choose **New repository secret**, name it `NTFY_TOPIC` and paste the topic name.
-4. Open **Actions → Whale alerts → Run workflow**, tick **Only send a test alert** and run it. The test should reach your phone.
+1. Put the app on your Home Screen and open it from there. On iPhone this is required: in Safari, Share → **Add to Home Screen**.
+2. Pick a distance under **Within**, and tap **Use my location** if you want distances from where you are.
+3. At the bottom of the list, tap **Alerts when the app is closed**, then **Get my setup code**, allow notifications and copy the code.
+4. On GitHub, open the repository's **Settings → Secrets and variables → Actions**, choose **New repository secret**, name it `PUSH_SETUP` and paste the code.
+5. Open **Actions → Whale alerts → Run workflow**, tick **Only send a test alert** and run it. The test should reach your phone.
 
-Optional settings, on the same GitHub page:
-
-- Distance: a **variable** named `ALERT_MILES` (`0` means any distance).
-- Another spot: **secrets** named `ALERT_LAT` and `ALERT_LNG`. This repository is public, so don't put your location in a file.
+The code holds your phone's push address, a signing key and your spot, so keep it in the secret only. To change the distance or spot, make a new code and replace the secret. To stop alerts, delete the secret.
 
 Things to know:
 
+- Alerts cover reports from the last 3 hours, at most 3 per check, each sent once.
 - Alerts are not instant. GitHub often starts scheduled jobs late and sometimes skips them.
 - GitHub turns scheduled jobs off after 60 days without a change to the repository, and emails you. Turn it back on from the **Actions** tab.
-- To stop alerts, delete the `NTFY_TOPIC` secret.
+- If the check says the phone no longer accepts alerts, make a new code.
 
 ## Run it on this computer
 

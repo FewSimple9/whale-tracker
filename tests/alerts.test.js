@@ -2,6 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const alerts = require('../alerts/check.js');
 
 const NOW = Date.UTC(2026, 2, 4, 12);
@@ -10,64 +14,117 @@ const raw = (id, hoursOld = 1, extra = {}) => ({
   entry_id: id, created: stamp(hoursOld), latitude: '47.26', longitude: '-122.44', type: 'Orca', ...extra,
 });
 const SEATTLE = { latitude: '47.6062', longitude: '-122.3321' };
-const ENV = { NTFY_TOPIC: 'secret-topic' };
+const ENDPOINT = 'https://push.example/secret-address';
 
-// Stands in for Acartia and ntfy, remembering what was published.
-function network(sightings, { historyStatus = 200 } = {}) {
-  const published = [];
+// A stand-in phone and a matching setup code, built the way a browser would.
+const phone = crypto.createECDH('prime256v1');
+phone.generateKeys();
+const auth = crypto.randomBytes(16);
+const signer = crypto.createECDH('prime256v1');
+signer.generateKeys();
+const code = (extra) => JSON.stringify({
+  subscription: { endpoint: ENDPOINT, keys: { p256dh: phone.getPublicKey('base64url'), auth: auth.toString('base64url') } },
+  publicKey: signer.getPublicKey('base64url'),
+  privateKey: signer.getPrivateKey('base64url'),
+  ...extra,
+});
+
+// What the phone does with a push message (RFC 8291).
+function decrypt(body) {
+  const hkdf = (key, salt, info, length) => Buffer.from(crypto.hkdfSync('sha256', key, salt, info, length));
+  const salt = body.subarray(0, 16);
+  const serverKey = body.subarray(21, 21 + body[20]);
+  const sealed = body.subarray(21 + body[20]);
+  const info = Buffer.concat([Buffer.from('WebPush: info\0'), phone.getPublicKey(), serverKey]);
+  const secret = hkdf(phone.computeSecret(serverKey), auth, info, 32);
+  const decipher = crypto.createDecipheriv(
+    'aes-128-gcm',
+    hkdf(secret, salt, 'Content-Encoding: aes128gcm\0', 16),
+    hkdf(secret, salt, 'Content-Encoding: nonce\0', 12),
+  );
+  decipher.setAuthTag(sealed.subarray(-16));
+  const plain = Buffer.concat([decipher.update(sealed.subarray(0, -16)), decipher.final()]);
+  return JSON.parse(plain.subarray(0, -1)); // drop the end marker
+}
+
+// Stands in for Acartia and the push service.
+function network(sightings, { pushStatus = 201 } = {}) {
+  const pushed = [];
   global.fetch = async (url, options = {}) => {
-    if (options.method === 'POST') {
-      published.push(JSON.parse(options.body));
-      return new Response('{}');
-    }
-    if (url.includes('acartia')) return Response.json(sightings);
-    return new Response(published.map((m) => JSON.stringify(m)).join('\n'), { status: historyStatus });
+    if (options.method !== 'POST') return Response.json(sightings);
+    if (pushStatus < 300) pushed.push({ url, headers: options.headers, note: decrypt(options.body) });
+    return new Response(null, { status: pushStatus });
   };
-  return published;
+  return pushed;
 }
 
 const realFetch = global.fetch;
-test.afterEach(() => { global.fetch = realFetch; });
+let folder;
+test.beforeEach(() => { folder = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-')); });
+test.afterEach(() => { global.fetch = realFetch; fs.rmSync(folder, { recursive: true }); });
+const env = (extra, codeExtra) => ({ PUSH_SETUP: code(codeExtra), SENT_FILE: path.join(folder, 'sent.json'), ...extra });
 
 test('alerts once for a new report nearby', async () => {
-  const published = network([raw('near'), raw('old', 4), raw('far', 1, SEATTLE)]);
-  assert.strictEqual(await alerts.run(ENV, NOW), 'Checked 3 reports. Sent 1 alert.');
-  assert.strictEqual(await alerts.run(ENV, NOW), 'Checked 3 reports. Sent 0 alerts.');
-  assert.strictEqual(published.length, 1);
-  assert.strictEqual(published[0].topic, 'secret-topic');
-  assert.strictEqual(published[0].title, 'Orca 0.5 mi away');
-  assert.match(published[0].click, /#report=near$/);
-  assert.match(published[0].message, /^60 min ago\..*\nSource: Unknown via Acartia \(CC BY 4\.0\)$/s);
+  const pushed = network([raw('near'), raw('old', 4), raw('far', 1, SEATTLE)]);
+  assert.strictEqual(await alerts.run(env(), NOW), 'Checked 3 reports. Sent 1 alert.');
+  assert.strictEqual(await alerts.run(env(), NOW), 'Checked 3 reports. Sent 0 alerts.');
+  assert.strictEqual(pushed.length, 1);
+  assert.strictEqual(pushed[0].url, ENDPOINT);
+  assert.strictEqual(pushed[0].note.title, 'Orca 0.5 mi away');
+  assert.strictEqual(pushed[0].note.tag, 'near');
+  assert.match(pushed[0].note.body, /^60 min ago\..*\nSource: Unknown via Acartia \(CC BY 4\.0\)$/s);
+});
+
+test('signs for the push service with the key the phone was given', async () => {
+  const pushed = network([raw('near')]);
+  await alerts.run(env(), NOW);
+  const [, token, key] = pushed[0].headers.Authorization.match(/^vapid t=(.+), k=(.+)$/);
+  assert.strictEqual(key, signer.getPublicKey('base64url'));
+  const [head, claims, signature] = token.split('.');
+  const point = signer.getPublicKey();
+  const publicKey = crypto.createPublicKey({
+    format: 'jwk',
+    key: { kty: 'EC', crv: 'P-256', x: point.subarray(1, 33).toString('base64url'), y: point.subarray(33).toString('base64url') },
+  });
+  assert.ok(crypto.verify('sha256', Buffer.from(`${head}.${claims}`), { key: publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(signature, 'base64url')));
+  const { aud, exp } = JSON.parse(Buffer.from(claims, 'base64url'));
+  assert.deepStrictEqual([aud, exp - NOW / 1000], ['https://push.example', 12 * 3600]);
 });
 
 test('sends at most three at a time, newest last', async () => {
-  const published = network([raw('a', 0.4), raw('b', 0.1), raw('c', 0.3), raw('d', 0.2)]);
-  await alerts.run(ENV, NOW);
-  assert.deepStrictEqual(published.map((m) => m.click.split('=')[1]), ['c', 'd', 'b']);
+  const pushed = network([raw('a', 0.4), raw('b', 0.1), raw('c', 0.3), raw('d', 0.2)]);
+  await alerts.run(env(), NOW);
+  assert.deepStrictEqual(pushed.map((p) => p.note.tag), ['c', 'd', 'b']);
 });
 
-test('uses 10 miles of Tacoma unless told otherwise', async () => {
-  assert.deepStrictEqual(alerts.settings({ ALERT_MILES: '', ALERT_LAT: '' }).home, { lat: 47.2529, lng: -122.4443 });
-  assert.strictEqual(alerts.settings({}).miles, 10);
-  const published = network([raw('far', 1, SEATTLE)]);
-  await alerts.run({ ...ENV, ALERT_MILES: '50' }, NOW);
-  assert.strictEqual(published.length, 1);
-  assert.throws(() => alerts.settings({ ALERT_MILES: 'ten' }), /ALERT_MILES is not a number/);
+test('uses the distance and spot from the setup code, else 10 miles of Tacoma', async () => {
+  assert.strictEqual(alerts.settings(env()).miles, 10);
+  assert.deepStrictEqual(alerts.settings(env()).home, { lat: 47.2529, lng: -122.4443 });
+  const pushed = network([raw('far', 1, SEATTLE)]);
+  await alerts.run(env({}, { miles: 50 }), NOW);
+  assert.strictEqual(pushed.length, 1);
 });
 
-test('does nothing until a topic is set', async () => {
+test('does nothing until there is a setup code', async () => {
   global.fetch = () => assert.fail('should not use the network');
   assert.match(await alerts.run({}, NOW), /not set up/);
 });
 
-test('can send a test alert', async () => {
-  const published = network([]);
-  await alerts.run({ ...ENV, ALERT_TEST: 'true' }, NOW);
-  assert.strictEqual(published[0].title, 'Whale alerts are working');
+test('rejects a cut-off setup code without repeating it', () => {
+  assert.throws(() => alerts.settings({ PUSH_SETUP: code().slice(0, 80) }),
+    (error) => /not a whole setup code/.test(error.message) && !error.message.includes('secret-address'));
 });
 
-test('sends nothing, and hides the topic, when the sent list cannot be read', async () => {
-  const published = network([raw('near')], { historyStatus: 429 });
-  await assert.rejects(alerts.run(ENV, NOW), (error) => /HTTP 429/.test(error.message) && !error.message.includes('secret-topic'));
-  assert.strictEqual(published.length, 0);
+test('can send a test alert', async () => {
+  const pushed = network([]);
+  await alerts.run(env({ ALERT_TEST: 'true' }), NOW);
+  assert.strictEqual(pushed[0].note.title, 'Whale alerts are working');
+});
+
+test('says when the phone stops accepting alerts, and keeps the report unsent', async () => {
+  network([raw('near')], { pushStatus: 410 });
+  await assert.rejects(alerts.run(env(), NOW), /no longer accepts alerts/);
+  const pushed = network([raw('near')]);
+  await alerts.run(env(), NOW);
+  assert.strictEqual(pushed.length, 1);
 });

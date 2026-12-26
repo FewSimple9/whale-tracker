@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '1.2'; // bump together with the cache name in sw.js (see README)
+const VERSION = '1.3'; // bump together with the cache name in sw.js (see README)
 const API = 'https://acartia.io/api/v1/sightings/current'; // last 7 days, no key needed
 const TACOMA = { lat: 47.2529, lng: -122.4443 };
 const REFRESH_MS = 5 * 60 * 1000;
@@ -255,6 +255,62 @@ function showAlertState() {
   $('alerts').textContent = alertsOn ? 'Alerts on' : 'Alerts off';
   $('alerts').setAttribute('aria-pressed', String(alertsOn));
 }
+
+// Alerts while the app is closed. The phone makes its own signing key and hands it, with
+// its push address, to the scheduled job through a code pasted into a GitHub secret.
+const toBase64url = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer)))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+async function makeSetupCode() {
+  const worker = await navigator.serviceWorker.ready;
+  const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
+  const publicKey = await crypto.subtle.exportKey('raw', keys.publicKey);
+  const { d } = await crypto.subtle.exportKey('jwk', keys.privateKey);
+  await (await worker.pushManager.getSubscription())?.unsubscribe(); // it is tied to the old key
+  const subscription = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
+  return JSON.stringify({
+    subscription, publicKey: toBase64url(publicKey), privateKey: d,
+    lat: home.lat, lng: home.lng, miles: Number($('radius').value),
+  });
+}
+
+$('closed-alerts').addEventListener('click', () => {
+  $('setup-result').hidden = true;
+  $('setup-error').textContent = '';
+  $('setup').showModal();
+});
+
+$('make-code').addEventListener('click', async () => {
+  $('setup-error').textContent = '';
+  if (!('PushManager' in window) || !('Notification' in window)) {
+    $('setup-error').textContent = 'This browser cannot do it. On iPhone, open the app in Safari, choose Share, then Add to Home Screen, and open it from there.';
+    return;
+  }
+  try {
+    if ((await Notification.requestPermission()) !== 'granted') {
+      $('setup-error').textContent = 'Notifications are blocked. Allow them for this app in your settings.';
+      return;
+    }
+    $('code').value = await makeSetupCode();
+    $('setup-result').hidden = false;
+    $('copy-code').textContent = 'Copy code';
+    alertsOn = true; // alerts while open too
+    store.set('alerts', true);
+    showAlertState();
+  } catch (error) {
+    console.warn(error);
+    $('setup-error').textContent = "Couldn't set up alerts. Check your connection and try again.";
+  }
+});
+
+$('copy-code').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('code').value);
+    $('copy-code').textContent = 'Copied';
+  } catch {
+    $('code').select(); // copy by hand
+  }
+});
 
 for (const id of ['hours', 'radius']) {
   $(id).value = store.get(id, $(id).value);

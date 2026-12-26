@@ -89,6 +89,14 @@ h2 { margin: 0; padding: 14px 16px 4px; font-size: .75rem; letter-spacing: .08em
 footer { margin: 6px 12px 0; padding: 10px 4px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); font-size: .75rem; color: var(--muted); }
 footer p { margin: 4px 0; }
 a { color: var(--accent); }
+dialog {
+  width: min(360px, calc(100% - 32px)); padding: 16px; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--card); color: var(--text); box-shadow: var(--shadow);
+}
+dialog::backdrop { background: rgb(0 0 0 / .5); }
+dialog h2 { padding: 0; }
+#setup-error:empty { display: none; }
+#code { width: 100%; font: .75rem/1.4 ui-monospace, monospace; overflow-wrap: anywhere; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; }
 
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--card); color: var(--text); }
 .leaflet-popup-content-wrapper { border-radius: 14px; }
