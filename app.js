@@ -1,6 +1,6 @@
 'use strict';
 
-const VERSION = '1.3.1'; // bump together with the cache name in sw.js (see README)
+const VERSION = '1.3.2'; // bump together with the cache name in sw.js (see README)
 const API = 'https://acartia.io/api/v1/sightings/current'; // last 7 days, no key needed
 // Address of the alerts service (see cloudflare/ and the README). Empty hides the Alerts button.
 const ALERTS_URL = 'https://whale-alerts.fewsimple9.workers.dev';
