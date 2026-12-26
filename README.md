@@ -22,11 +22,7 @@ Dots show where people reported seeing whales. This is not GPS tracking.
 
 ## Alerts
 
-Alerts are ordinary phone notifications: tap **Alerts**, tap **Allow**, and tap again to turn them off. They need a small free service to watch for new reports, set up once:
-
-1. Merge or push this code to `main`.
-2. Open [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/FewSimple9/whale-tracker/tree/main/cloudflare), sign up for a free Cloudflare account, connect GitHub and choose **Deploy**. There is nothing to fill in or copy. Cloudflare makes its own copy of the `cloudflare` folder in your GitHub account.
-3. Put the service's address (it ends in `.workers.dev`) in `ALERTS_URL` at the top of `app.js`. Until then the app has no Alerts button.
+Alerts are ordinary phone notifications: tap **Alerts**, tap **Allow**, and tap again to turn them off. A small free Cloudflare Worker (the `cloudflare` folder) watches for new reports. To run your own copy, open [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/FewSimple9/whale-tracker/tree/main/cloudflare), then put its `.workers.dev` address in `ALERTS_URL` at the top of `app.js`. An empty address hides the Alerts button.
 
 On an iPhone, the app must be on the Home Screen (Safari: Share → **Add to Home Screen**).
 
