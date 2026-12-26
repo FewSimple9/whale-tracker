@@ -27,6 +27,26 @@ python -m http.server 8765
 
 Then open http://localhost:8765. Opening `index.html` by double-clicking is not supported.
 
+## Version number
+
+The version shows at the bottom of the page, under the sightings list, so you can tell which one a phone is running.
+
+- Small change: 1.1 → 1.1.1
+- Medium change: 1.1 → 1.2
+- Big change: 1.x → 2.0
+
+When you change it, edit both `VERSION` in `app.js` and the cache name (`whale-tracker-v…`) in `sw.js`. A test fails if they differ.
+
+## Tests
+
+With [Node.js](https://nodejs.org) 22 or newer, nothing to install:
+
+```
+node --test "tests/*.test.js"
+```
+
+GitHub also runs them on every pull request.
+
 ## Data and credits
 
 - Sightings: [Acartia](https://acartia.io) data cooperative, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Each report names its provider.
